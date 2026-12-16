@@ -43,6 +43,10 @@ pub struct Options<'a> {
     pub defines: &'a [(&'a str, &'a str)],
     /// dtc's `-@`: emit `__symbols__` and keep labelled `/omit-if-no-ref/` nodes.
     pub symbols: bool,
+    /// The directories of the build's `-I` flags: includes are searched there, in order
+    /// (quoted ones next to the including file first), and nowhere else. `None` finds kernel
+    /// roots in the [`Vfs`] and guesses for other layouts, see [`crate::vfs::IncludeResolver`].
+    pub include_dirs: Option<&'a [&'a str]>,
 }
 
 /// Compiles the DTS at `main` (a path in `vfs`); includes resolve against the same `vfs`.
@@ -52,7 +56,7 @@ pub fn compile(vfs: &dyn Vfs, main: &str) -> Compiled {
 
 /// Like [`compile`], with build options.
 pub fn compile_with(vfs: &dyn Vfs, main: &str, options: &Options) -> Compiled {
-    let pre = preprocess(vfs, main, options.defines);
+    let pre = preprocess(vfs, main, options.defines, options.include_dirs);
     let mut compiled = compile_preprocessed_with(&pre.text, options.symbols);
     let mut diagnostics = pre.diagnostics;
     diagnostics.append(&mut compiled.diagnostics);
@@ -1499,6 +1503,35 @@ mod tests {
             ),
             Some("okay")
         );
+    }
+
+    #[test]
+    fn given_include_dirs_are_the_only_ones() {
+        let vfs = MemVfs::new()
+            .with(
+                "b/board.dts",
+                "/dts-v1/;\n#include <soc.dtsi>\n#include \"own.dtsi\"\n",
+            )
+            .with("b/own.dtsi", "/ { own; };\n")
+            .with("one/soc.dtsi", "/ { one; };\n")
+            .with("two/soc.dtsi", "/ { two; };\n");
+        let with = |dirs: &[&str]| {
+            compile_with(
+                &vfs,
+                "b/board.dts",
+                &Options {
+                    include_dirs: Some(dirs),
+                    ..Options::default()
+                },
+            )
+        };
+        let c = with(&["two", "one"]);
+        assert!(!c.has_errors(), "{:?}", c.diagnostics);
+        assert!(c.tree.node(0).has_prop("two") && c.tree.node(0).has_prop("own"));
+        assert_eq!(c.inputs, ["b/board.dts", "two/soc.dtsi", "b/own.dtsi"]);
+        // No guessing: the build would not find it either.
+        let c = with(&[]);
+        assert_eq!(c.errors().count(), 1, "{:?}", c.diagnostics);
     }
 
     #[test]

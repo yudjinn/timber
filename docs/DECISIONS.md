@@ -377,3 +377,14 @@ Status values: **Accepted**, **Proposed** (awaiting sign-off), **Superseded by D
   - The SSH button is no longer `aria-disabled`, since it now does something; it keeps the dimmed look and the "Desktop" badge.
 - **Why:** A toast says no and leaves people stuck; the dialog shows them where to get the app. GitHub's `/releases/latest` always redirects to the newest published release, so the link never needs updating and the page doesn't fetch anything (`connect-src 'self'` stays, D-041). Following a link is navigation, which the CSP doesn't cover.
 - **Rejected:** asking the GitHub API for the release's file links, which would need `connect-src api.github.com` and pick a file per platform; a draft or private release isn't visible either way.
+
+## D-043 · `timber-core` compiles with a build's own include directories
+- **Status:** Accepted · 2026-12-16
+- **Decision:**
+  - `dts::Options::include_dirs` names the directories to search, in order, like `cpp -I`. With it nothing else is tried, and the files of the `Vfs` aren't listed, so a `Vfs` can read from disk on demand.
+  - The app doesn't set it and resolves includes as before (DESIGN §5.2).
+  - `__TIMESTAMP__`, `__DATE__` and `__TIME__` are defined as the text GCC uses when it can't tell the time (`"??? ??? ?? ??:??:?? ????"`). A caller's define replaces it.
+- **Why:**
+  - [sous-chef](https://github.com/yudjinn/sous-chef) uses `timber-core` for the device trees of a Yocto build. It knows the exact directories, and an include that the build wouldn't find has to be an error there, not a guess.
+  - BeagleBoard's overlays contain `__TIMESTAMP__`, which was an error before. A real time would make the same source compile to a different tree each time.
+- **Rejected:** a separate repository for the parser. `timber-core` is already a crate with no dependencies, and Cargo builds only that crate for a git dependency.
