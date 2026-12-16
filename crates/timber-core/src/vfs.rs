@@ -113,9 +113,22 @@ pub struct IncludeResolver<'a> {
     /// Kernel source roots found in the folder (prefix before `arch/`), with their arches.
     roots: Vec<(String, Vec<String>)>,
     by_basename: HashMap<&'a str, Vec<&'a str>>,
+    /// The only directories to search, when the caller knows them.
+    exact: Option<Vec<String>>,
 }
 
 impl<'a> IncludeResolver<'a> {
+    /// Searches only `dirs`, in order, as `cpp -I` does. Doesn't list the files of `vfs`, so
+    /// it can be one that reads from disk on demand.
+    pub fn exact(vfs: &'a dyn Vfs, dirs: &[&str]) -> Self {
+        IncludeResolver {
+            vfs,
+            roots: Vec::new(),
+            by_basename: HashMap::new(),
+            exact: Some(dirs.iter().map(|d| normalize(d)).collect()),
+        }
+    }
+
     pub fn new(vfs: &'a dyn Vfs) -> Self {
         let mut roots: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut by_basename: HashMap<&str, Vec<&str>> = HashMap::new();
@@ -148,6 +161,7 @@ impl<'a> IncludeResolver<'a> {
             vfs,
             roots,
             by_basename,
+            exact: None,
         }
     }
 
@@ -159,6 +173,9 @@ impl<'a> IncludeResolver<'a> {
 
         if quoted && let Some(p) = try_path(join(dirname(from), &name)) {
             return Some(p);
+        }
+        if let Some(dirs) = &self.exact {
+            return dirs.iter().find_map(|d| try_path(join(d, &name)));
         }
         for (root, arches) in &self.roots {
             if let Some(p) = try_path(join(root, &format!("include/{name}"))) {

@@ -25,19 +25,38 @@ pub struct Output {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// Preprocesses `main` (a path in `vfs`) with the given predefined macros.
-pub fn preprocess(vfs: &dyn Vfs, main: &str, defines: &[(&str, &str)]) -> Output {
+/// What cpp predefines even with `-undef`. The times are what GCC writes when it can't tell
+/// the time, so that a source always compiles to the same tree.
+const PREDEFINED: [(&str, &str); 6] = [
+    ("__DTS__", "1"),
+    ("__ASSEMBLER__", "1"),
+    ("__STDC__", "1"),
+    ("__TIMESTAMP__", "\"??? ??? ?? ??:??:?? ????\""),
+    ("__DATE__", "\"??? ?? ????\""),
+    ("__TIME__", "\"??:??:??\""),
+];
+
+/// Preprocesses `main` (a path in `vfs`) with the given predefined macros. `include_dirs`: see
+/// [`crate::dts::Options::include_dirs`].
+pub fn preprocess(
+    vfs: &dyn Vfs,
+    main: &str,
+    defines: &[(&str, &str)],
+    include_dirs: Option<&[&str]>,
+) -> Output {
     let mut pp = Pp {
         vfs,
-        resolver: IncludeResolver::new(vfs),
+        resolver: match include_dirs {
+            Some(dirs) => IncludeResolver::exact(vfs, dirs),
+            None => IncludeResolver::new(vfs),
+        },
         macros: HashMap::new(),
         out: String::new(),
         files: Vec::new(),
         diags: Vec::new(),
         stack: Vec::new(),
     };
-    pp.define_str("__DTS__", "1");
-    for (name, value) in defines {
+    for (name, value) in PREDEFINED.iter().chain(defines) {
         pp.define_str(name, value);
     }
     if vfs.exists(main) {
@@ -886,7 +905,7 @@ mod tests {
         for (p, t) in files {
             vfs.insert(p, *t);
         }
-        preprocess(&vfs, files[0].0, &[])
+        preprocess(&vfs, files[0].0, &[], None)
     }
 
     /// Output with line markers removed and lines trimmed.
@@ -999,6 +1018,17 @@ mod tests {
         let b = body(&o);
         assert_eq!(b[1], "x = <1 2>;");
         assert_eq!(b[3], "y;");
+    }
+
+    #[test]
+    fn build_times_are_fixed() {
+        // BeagleBoard's overlays record when they were built.
+        let o = pp(&[("a.dts", "k = __TIMESTAMP__, __DATE__, __TIME__;\n")]);
+        assert!(o.diagnostics.is_empty(), "{:?}", o.diagnostics);
+        assert_eq!(
+            body(&o),
+            ["k = \"??? ??? ?? ??:??:?? ????\", \"??? ?? ????\", \"??:??:??\";"]
+        );
     }
 
     #[test]

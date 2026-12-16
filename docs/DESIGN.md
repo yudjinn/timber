@@ -222,6 +222,7 @@ struct Compiled {
 
 **Preprocessor (cpp subset)**
 - Directives: `#include "…"` / `<…>`, `/include/`, `#define` (object-like and function-like, `#`, `##`, `__VA_ARGS__`), `#undef`, `#if` / `#ifdef` / `#ifndef` / `#elif` / `#else` / `#endif`, `defined()`, `#error`.
+- cpp's predefined macros that don't depend on the machine, and `__TIMESTAMP__` / `__DATE__` / `__TIME__` with fixed text ([D-043](DECISIONS.md)).
 - Comment stripping and line continuations, keeping line numbers intact.
 - Emits cpp-style line markers, so every token maps back to its original `file:line`.
 
@@ -230,6 +231,8 @@ struct Compiled {
 2. `<root>/include`
 3. `<root>/arch/*/boot/dts` and `<root>/scripts/dtc/include-prefixes`
 4. as a fallback, a unique basename match anywhere in the folder
+
+A caller that knows the build's `-I` directories passes them (`dts::Options::include_dirs`). Then only the including file's directory and those are searched, in order.
 
 A missing include is a clear error that names the file and the line that included it.
 

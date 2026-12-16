@@ -314,6 +314,7 @@ impl SourceSet {
             &dts::Options {
                 defines: &defines,
                 symbols,
+                ..dts::Options::default()
             },
         )
     }
